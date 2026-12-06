@@ -78,7 +78,9 @@ enum PlusMinus {PLUS = 1, MINUS = -1};
 
 // Activate the MPI support in Superbblas
 #if defined(BUILD_SB) && !defined(CHROMA_SB_SINGLE)
+#ifndef SUPERBBLAS_USE_MPI
 #  define SUPERBBLAS_USE_MPI
+#endif
 #endif
 
 // Activate redstar-datalib support for superbblas and with gpus

@@ -13,7 +13,9 @@
 #ifdef BUILD_SB
 
 // Activate the MPI support in Superbblas
+#ifndef SUPERBBLAS_USE_MPI
 #  define SUPERBBLAS_USE_MPI
+#endif
 //#  define SUPERBBLAS_USE_MPIIO
 
 #  include "actions/ferm/fermacts/fermact_factory_w.h"
