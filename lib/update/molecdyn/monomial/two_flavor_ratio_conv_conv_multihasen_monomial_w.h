@@ -277,10 +277,7 @@ namespace Chroma
 			}
 
 		protected:
-			// override base class getPhi()
-			virtual const T& getPhi(void) const {};
-			virtual T& getPhi(void) {};
-			// pesudo-fermion field for each Hasenbusch term
+			// Pseudofermion field for each Hasenbusch term
 			virtual T& getPhi(int i) {
 				return phi[i];
 			}
