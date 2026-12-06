@@ -84,17 +84,9 @@ namespace Chroma {
    void dump(XMLWriter &xml_out, int &i){
 
       std::string   tag;
-      char *cnum;
-      std::string snum;
+      const std::string snum = std::to_string(i);
 
-      cnum=(char*)malloc(10*sizeof(char));
-
-      sprintf(cnum,"%d",i);
-
-      snum=cnum;
-      free(cnum);
-
-      std::string strzeros(6-snum.size(),'0');
+      std::string strzeros(snum.size() < 6 ? 6 - snum.size() : 0, '0');
 
       tag = "Meas"+strzeros+snum;
 

@@ -27,6 +27,8 @@
 #include <cassert>
 #include <string>
 #include <complex>
+#include <array>
+#include <vector>
 
 namespace Chroma 
 { 
@@ -69,23 +71,23 @@ namespace Chroma
 	read(inputtop,"p_num",param.p_num);
         read(inputtop,"p_file",param.p_file);
 	param.use_p_list = true;
-        int c1[param.p_num],c2[param.p_num],c3[param.p_num];
-	int n,m,l,i=1,lines;
-	std::ifstream read(param.p_file);
-	while(read>>n>>m>>l){
-	  c1[i]=n;
-	  c2[i]=m;
-	  c3[i]=l;
-	  i++;
+        std::vector<std::array<int, 3>> momenta;
+        std::ifstream momentum_file(param.p_file);
+        if (!momentum_file) {
+          QDPIO::cerr << "Cannot open momentum file " << param.p_file << std::endl;
+          QDP_abort(1);
 	}
-	lines=i-1;//Total number of momenta.
+        int n, m, l;
+        while (momentum_file >> n >> m >> l)
+          momenta.push_back({{n, m, l}});
+        const int lines = momenta.size();
 	param.p_list.resize(lines, Nd - 1);
-	for(int mom = 0; mom < lines; mom++)
-	{
-	  param.p_list[mom][0] = c1[mom];
-	  param.p_list[mom][1] = c2[mom];
-	  param.p_list[mom][2] = c3[mom];
-	  QDPIO::cout<<"Momentum number "<<mom<<" is px "<<param.p_list[mom][0]<<" py "<<param.p_list[mom][1]<<" pz "<<param.p_list[mom][2]<<std::endl;
+        for (int mom = 0; mom < lines; ++mom) {
+          param.p_list[mom][0] = momenta[mom][0];
+          param.p_list[mom][1] = momenta[mom][1];
+          param.p_list[mom][2] = momenta[mom][2];
+          QDPIO::cout << "Momentum number " << mom << " is px " << param.p_list[mom][0]
+                      << " py " << param.p_list[mom][1] << " pz " << param.p_list[mom][2] << std::endl;
 	}
 	QDPIO::cout<<"Using momentum list "<<std::endl;
         QDPIO::cout<<"There are "<<lines<<" momenta in file."<<std::endl;

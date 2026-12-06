@@ -644,7 +644,13 @@ QDPIO::cout << "cfs=XX" << params.param.cfs.xml << "XX" << std::endl;
 	}
 
 	char* bbf = new char[BBFileNameLength + 1];
-	sprintf( bbf, params.bb.BkwdProps[loop].BBFileNamePattern.c_str(), ZSign, abs(Q[2]), YSign, abs(Q[1]), XSign, abs(Q[0]) );
+	const int filename_length = snprintf( bbf, BBFileNameLength + 1, params.bb.BkwdProps[loop].BBFileNamePattern.c_str(), ZSign, abs(Q[2]), YSign, abs(Q[1]), XSign, abs(Q[0]) );
+	if (filename_length < 0 || filename_length > BBFileNameLength)
+	{
+	  delete[] bbf;
+	  QDPIO::cerr << __func__ << ": building-block filename exceeds buffer size" << std::endl;
+	  QDP_abort(1);
+	}
 
 	Files(0,o) = bbf;
 
