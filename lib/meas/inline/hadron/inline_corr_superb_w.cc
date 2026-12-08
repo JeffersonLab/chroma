@@ -2240,8 +2240,7 @@ namespace Chroma
 	}
 
 	// Merge the correlation functions
-	for (const auto& [k, v] : this_corr)
-	  corr[k] = v;
+	corr.insert(this_corr.begin(), this_corr.end());
 
 	// Set the lattice
 	latt_size = this_latt_size;
