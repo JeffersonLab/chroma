@@ -59,6 +59,7 @@ namespace Chroma
 	std::vector<FlavorToProp> flavor_to_prop;       /*!< map from flavor to prop */
 	int			t_origin;		/*!< t_origin */
 	int			Nt_forward;		/*!< Nt_forward */
+	int			max_invert_cache_items; /*< maximum invert cache items */
 	GroupXML_t              link_smearing;          /*!< link smearing xml */
 	std::vector<std::string>  meson_files;          /*!< list of meson files */
 	std::vector<std::string>  baryon_files;         /*!< list of baryons files */

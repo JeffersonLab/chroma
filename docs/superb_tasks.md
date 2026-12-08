@@ -800,6 +800,7 @@ Example:
           <t_origin>0</t_origin>
           <Nt_forward>4</Nt_forward>
           <max_rhs>1</max_rhs>
+          <max_invert_cache_items>3</max_invert_cache_items>
           <max_moms_in_contraction_for_genprops>1</max_moms_in_contraction_for_genprops>
           <max_tslices_in_contraction_for_genprops>1</max_tslices_in_contraction_for_genprops>
           <ensemble>cl21</ensemble>
@@ -893,6 +894,7 @@ Main options:
 * `Param/t_origin`: (optional, default `0`) shift on the time-slices
 * `Param/Nt_forward`: (optional, default `0`) number of time slices to compute; if `0` is given, it uses the value stored on the corr graph file.
 * `Param/max_rhs`: (optional, default is `1`) number of right-hand-sides to invert at once.
+* `Param/max_invert_cache_items`: (optional, default is `3`) maximum number of inversions kept in memory to be reused by later graphs; if `0` is given, no inversion is cached.
 * `Param/max_moms_in_contraction_for_genprops`: (optional, default is `1`) maximum of number of momenta to contract at once when generating genprops.
 * `Param/max_tslices_in_contraction_for_genprops`: (optional, default is `1`) maximum of time-slices to contract at once when generating genprops.
 * `Param/ensemble`: ensemble name added to the output file metadata.
@@ -910,6 +912,7 @@ Main options:
 ### Notes:
 
 * The product of `Param/max_tslices_in_contraction_for_genprops` and `Param/max_moms_in_contraction_for_genprops` controls how much memory is used for contractions. Their tuning is more critical when using GPUs. The optimal value is usually the largest values of both parameters that the CPU or device can handle.
+* Propagators not found in `Param/props` are computed on the fly by inverting the Dirac operator on the distillation vectors. Each solution, which corresponds to a mass, a momentum phase, and a source time-slice, is kept in a cache of up to `Param/max_invert_cache_items` entries, and the least recently used entry is evicted when the cache is full. Every cached entry holds all the sink time-slices needed by the graphs, all spins and the distillation vectors, so the memory grows linearly with this parameter. Increase it if the log shows many `Cache miss for inversion` messages for the same source and there is memory available; reduce it if the run runs out of memory.
 
 ## Singular value/eigenvalue partial decomposition
 

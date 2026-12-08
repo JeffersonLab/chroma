@@ -34,6 +34,8 @@
 #    include "util/ferm/superb_contractions.h"
 #    include "util/info/proginfo.h"
 
+#    include <cctype>
+
 namespace Chroma
 {
   /*!
@@ -43,6 +45,29 @@ namespace Chroma
    */
   namespace InlineCorrSuperbEnv
   {
+    std::vector<std::string> split_on_whitespace(std::string_view s)
+    {
+      std::vector<std::string> result;
+      std::size_t i = 0;
+      const std::size_t n = s.size();
+
+      while (i < n)
+      {
+	// Skip a run of whitespace
+	while (i < n && std::isspace(static_cast<unsigned char>(s[i])))
+	  ++i;
+
+	// Collect a run of non-whitespace
+	std::size_t start = i;
+	while (i < n && !std::isspace(static_cast<unsigned char>(s[i])))
+	  ++i;
+
+	if (i > start)
+	  result.emplace_back(s.substr(start, i - start));
+      }
+      return result;
+    }
+
     // Reader for input parameters
     void read(XMLReader& xml, const std::string& path,
 	      InlineCorrSuperbEnv::Params::Param_t::FlavorToMass& param)
@@ -163,6 +188,12 @@ namespace Chroma
 	read(paramtop, "Nt_forward", param.Nt_forward);
       }
 
+      param.max_invert_cache_items = 3;
+      if (paramtop.count("max_invert_cache_items") > 0)
+      {
+	read(paramtop, "max_invert_cache_items", param.max_invert_cache_items);
+      }
+
       if (paramtop.count("ensemble") > 0)
       {
 	read(paramtop, "ensemble", param.ensemble);
@@ -230,6 +261,7 @@ namespace Chroma
       write(xml, "genprops", param.genprop_files);
       write(xml, "discos", param.disco_files);
       write(xml, "Nt_forward", param.Nt_forward);
+      write(xml, "max_invert_cache_items", param.max_invert_cache_items);
       write(xml, "ensemble", param.ensemble);
       write(xml, "testing", param.testing);
       xml << param.link_smearing.xml;
@@ -468,7 +500,7 @@ namespace Chroma
     }
 
     struct ColorvecCache {
-      const int max_cache_size;		   // max tslices entries
+      const int max_invert_cache_items;	   // max tslices entries
       int num_vecs;			   // max vecs
       std::vector<int> from_pos_to_tslice; // from position in v to tslice
       std::vector<int> hits;		   // number of hist in each position
@@ -506,7 +538,7 @@ namespace Chroma
 	colorvecCache.v = SB::Tensor<Nd + 3, SB::ComplexD>(
 	  order,
 	  SB::latticeSize<Nd + 3>(
-	    order, {{'t', colorvecCache.max_cache_size}, {'n', colorvecCache.num_vecs}}),
+	    order, {{'t', colorvecCache.max_invert_cache_items}, {'n', colorvecCache.num_vecs}}),
 	  SB::OnDefaultDevice);
       }
 
@@ -523,7 +555,7 @@ namespace Chroma
 
       // Look for the entry with less hits or add a new entry
       std::size_t pos_with_less_hits = 0;
-      if (colorvecCache.from_pos_to_tslice.size() >= colorvecCache.max_cache_size)
+      if (colorvecCache.from_pos_to_tslice.size() >= colorvecCache.max_invert_cache_items)
       {
 	for (std::size_t i = 1; i < colorvecCache.hits.size(); ++i)
 	{
@@ -588,7 +620,7 @@ namespace Chroma
 	colorvecCache.v = SB::Tensor<Nd + 3, SB::ComplexD>(
 	  order,
 	  SB::latticeSize<Nd + 3>(
-	    order, {{'t', colorvecCache.max_cache_size}, {'n', colorvecCache.num_vecs}}),
+	    order, {{'t', colorvecCache.max_invert_cache_items}, {'n', colorvecCache.num_vecs}}),
 	  SB::OnDefaultDevice);
       }
 
@@ -624,7 +656,7 @@ namespace Chroma
 	{
 	  // Look for the entry with less hits or add a new entry
 	  std::size_t pos_with_less_hits = 0;
-	  if (colorvecCache.from_pos_to_tslice.size() >= colorvecCache.max_cache_size)
+	  if (colorvecCache.from_pos_to_tslice.size() >= colorvecCache.max_invert_cache_items)
 	  {
 	    for (std::size_t i = 1; i < colorvecCache.hits.size(); ++i)
 	    {
@@ -1138,16 +1170,16 @@ namespace Chroma
 
     /// Reserve space in the cache for a new element
     /// \param cache: cache
-    /// \param max_cache_size: maximum number of elements in the cache
+    /// \param max_invert_cache_items: maximum number of elements in the cache
 
-    void make_space_to_add_entry_in_cache(Cache& cache, std::size_t max_cache_size)
+    void make_space_to_add_entry_in_cache(Cache& cache, std::size_t max_invert_cache_items)
     {
-      if (max_cache_size <= 1)
+      if (max_invert_cache_items <= 1)
       {
 	cache.resize(0);
 	return;
       }
-      while (cache.size() + 1 > max_cache_size)
+      while (cache.size() + 1 > max_invert_cache_items)
       {
 	std::size_t index = 0;
 	for (std::size_t i = 1; i < cache.size(); ++i)
@@ -1200,12 +1232,20 @@ namespace Chroma
 	}
       }
 
+      // Report the cache entry that is missing
+      QDPIO::cout << "Cache miss for inversion: mass_label=" << mass_label << " phase=("
+		  << phase[0] << "," << phase[1] << "," << phase[2] << ")"
+		  << " t_source=" << t_source << " first_tslice=" << first_tslice
+		  << " num_tslices=" << num_tslices << " spin_from=" << spin_from
+		  << " spin_size=" << spin_size << " conj=" << (conj ? "yes" : "no")
+		  << " ev_from=" << ev_from << " ev_size=" << ev_size << std::endl;
+
       return {};
     }
 
     /// Find an element into the cache of inverted distillation vectors
     /// \param cache: cache
-    /// \param max_cache_size: maximum number of elements in the cache
+    /// \param max_invert_cache_items: maximum number of elements in the cache
     /// \param mass_label: mass label
     /// \param t_source: time source to invert
     /// \param first_tslice: first time-slice to store
@@ -1217,16 +1257,16 @@ namespace Chroma
     /// \param ev_size: number of distillation vectors inverted
     /// \param tensor: inverted distillation vectors
 
-    void insert_entry_in_cache(Cache& cache, std::size_t max_cache_size,
+    void insert_entry_in_cache(Cache& cache, std::size_t max_invert_cache_items,
 			       const std::string& mass_label, const SB::Coor<3>& phase,
 			       int t_source, int first_tslice, int num_tslices, int spin_from,
 			       int spin_size, bool conj, int ev_from, int ev_size,
 			       SB::Tensor<Nd + 5, SB::Complex> tensor)
     {
-      make_space_to_add_entry_in_cache(cache, max_cache_size);
+      make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
       for (auto& it : cache)
 	it.first++;
-      if (max_cache_size > 0)
+      if (max_invert_cache_items > 0)
       {
 	cache.push_back({0, mass_phase_tsource_slices_spin_ev_from_size_conj_tensor{
 			      mass_label, phase, t_source, first_tslice, num_tslices, spin_from,
@@ -1253,7 +1293,7 @@ namespace Chroma
     get_prop_elementals(const ADATIO::StorageProp4& db, const SB::ColorvecsStorage& colorvecsSto,
 			ColorvecCache& colorvecCache, const multi1d<LatticeColorMatrix>& u,
 			const std::function<SB::ChimeraSolver(std::string)>& get_prop, int max_rhs,
-			Cache& cache, const int max_cache_size,
+			Cache& cache, const int max_invert_cache_items,
 			const std::vector<Hadron::KeyProp4ElementalOperator_t>& prop_keys,
 			const std::vector<SBN::Coor>& perms, const std::vector<bool>& do_conj,
 			const SBN::Coor& ev_from, const SBN::Coor& ev_size,
@@ -1530,10 +1570,10 @@ namespace Chroma
 	{
 	  // Create the tensor for the cache
 	  SB::Tensor<Nd + 5, SB::Complex> cache_tensor;
-	  if (max_cache_size > 0)
+	  if (max_invert_cache_items > 0)
 	  {
 	    const auto order_out = "cSxyztXns";
-	    make_space_to_add_entry_in_cache(cache, max_cache_size);
+	    make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
 	    cache_tensor = SB::Tensor<Nd + 5, SB::Complex>(
 	      order_out,
 	      SB::latticeSize<Nd + 5>(
@@ -1562,7 +1602,7 @@ namespace Chroma
 	  // Insert the solution into the cache
 	  if (cache_tensor)
 	  {
-	    insert_entry_in_cache(cache, max_cache_size, mass_label, source_phase, t_source,
+	    insert_entry_in_cache(cache, max_invert_cache_items, mass_label, source_phase, t_source,
 				  t_source, num_tslices, ev_from.at(3), ev_size.at(3), do_conj,
 				  ev_from.at(1), ev_size.at(1), cache_tensor);
 	  }
@@ -1610,7 +1650,7 @@ namespace Chroma
       const ADATIO::StorageGenprop4& db, const SB::ColorvecsStorage& colorvecsSto,
       ColorvecCache& colorvecCache, const multi1d<LatticeColorMatrix>& u,
       const std::function<SB::ChimeraSolver(std::string)>& get_prop, int max_rhs, Cache& cache,
-      const int max_cache_size, bool zero_values_for_outside_t_slices, int max_moms_in_contraction,
+      const int max_invert_cache_items, bool zero_values_for_outside_t_slices, int max_moms_in_contraction,
       int max_tslices_in_contraction,
       const std::vector<Hadron::KeyGenProp4ElementalOperator_t>& genprop_keys,
       const std::vector<SBN::Coor>& perms, const std::vector<bool>& do_conj,
@@ -1865,7 +1905,7 @@ namespace Chroma
 
 	  // Create the tensor for the cache
 	  const auto order_out = "cSxyztXns";
-	  make_space_to_add_entry_in_cache(cache, max_cache_size);
+	  make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
 	  cache_tensor = SB::Tensor<Nd + 5, SB::Complex>(
 	    order_out,
 	    SB::latticeSize<Nd + 5>(
@@ -1885,7 +1925,7 @@ namespace Chroma
 	  release_from_colorvec_cache(colorvecCache, t_slice);
 
 	  // Insert the solution into the cache
-	  insert_entry_in_cache(cache, max_cache_size, mass_label, phase, t_slice, t_source,
+	  insert_entry_in_cache(cache, max_invert_cache_items, mass_label, phase, t_slice, t_source,
 				num_tslices, spin_from, spin_size, do_conj, ev_from, ev_size,
 				cache_tensor);
 
@@ -2110,7 +2150,6 @@ namespace Chroma
 
       /// Inverted distillation vectors cache
       Cache cache;
-      const auto max_cache_size = 3;
 
       // Initialize the colorvec cache
       ColorvecCache colorvecCache{params.param.Nt_forward + 1, 0};
@@ -2146,8 +2185,9 @@ namespace Chroma
 	  if (SBN::get_comm(guide).ranks != SBN::get_local_comm().ranks)
 	    throw std::runtime_error("unsupported case");
 	  return get_prop_elementals(storage_prop, colorvecsSto, colorvecCache, u, get_prop,
-				     params.param.max_rhs, cache, max_cache_size, prop_keys, perms,
-				     do_conj, ev_from, ev_size, dist_labels, params.param.testing);
+				     params.param.max_rhs, cache,
+				     params.param.max_invert_cache_items, prop_keys, perms, do_conj,
+				     ev_from, ev_size, dist_labels, params.param.testing);
 	};
       const auto genprop_callback =
 	[&](const std::vector<Hadron::KeyGenProp4ElementalOperator_t>& genprop_keys,
@@ -2158,7 +2198,7 @@ namespace Chroma
 	    throw std::runtime_error("unsupported case");
 	  return get_genprop_elementals(
 	    storage_genprop, colorvecsSto, colorvecCache, u, get_prop, params.param.max_rhs, cache,
-	    max_cache_size, zero_values_for_outside_t_slices,
+	    params.param.max_invert_cache_items, zero_values_for_outside_t_slices,
 	    params.param.max_moms_in_contraction_for_genprops,
 	    params.param.max_tslices_in_contraction_for_genprops, genprop_keys, perms, do_conj,
 	    ev_from, ev_size, dist_labels, params.param.testing);
@@ -2176,25 +2216,35 @@ namespace Chroma
       get_global_comm();
 #      endif
 
-      const auto& [corr, latt_size] = Hadron::evaluate_graphs_with_superb(
-	params.named_obj.corr_graph_file, params.param.zeroUnsmearedGraphsP,
-	params.param.average_1pt_diagrams, prop_callback, baryon_callback, meson_callback,
-	genprop_callback, flavor_to_mass, nev, params.param.t_origin, params.param.Nt_forward,
-	QDPIO::cout, SB::detail::getDefaultComm(), disco_callback);
-
-      // Check that the corr graph lattice size coincides with chroma's
+      ADAT::MapObject<Hadron::KeyHadronSUNClassNPartNPtCorr_t, ENSEM::VectorComplex> corr;
+      ADAT::Array<int> latt_size;
+      for (const auto& corr_graph_file : split_on_whitespace(params.named_obj.corr_graph_file))
       {
+	const auto& [this_corr, this_latt_size] = Hadron::evaluate_graphs_with_superb(
+	  corr_graph_file, params.param.zeroUnsmearedGraphsP, params.param.average_1pt_diagrams,
+	  prop_callback, baryon_callback, meson_callback, genprop_callback, flavor_to_mass, nev,
+	  params.param.t_origin, params.param.Nt_forward, QDPIO::cout, SB::detail::getDefaultComm(),
+	  disco_callback);
+
+	// Check that the corr graph lattice size coincides with chroma's
 	const auto& qdp_layout = QDP::Layout::lattSize();
-	if (				   //
-	  qdp_layout[0] != latt_size[0] || //
-	  qdp_layout[1] != latt_size[1] || //
-	  qdp_layout[2] != latt_size[2] || //
-	  qdp_layout[3] != latt_size[3]	   //
+	if (					//
+	  qdp_layout[0] != this_latt_size[0] || //
+	  qdp_layout[1] != this_latt_size[1] || //
+	  qdp_layout[2] != this_latt_size[2] || //
+	  qdp_layout[3] != this_latt_size[3]	//
 	)
 	{
 	  QDPIO::cerr << "The lattice size of the corr graph file does not coincide" << std::endl;
 	  QDP_abort(1);
 	}
+
+	// Merge the correlation functions
+	for (const auto& [k, v] : this_corr)
+	  corr[k] = v;
+
+	// Set the lattice
+	latt_size = this_latt_size;
       }
 
       // Clear cache
@@ -2210,17 +2260,16 @@ namespace Chroma
 			     params.param.t_origin, params.named_obj.corr_file);
       }
 
-	// Close colorvecs storage
-	SB::closeColorvecStorage(colorvecsSto);
+      // Close colorvecs storage
+      SB::closeColorvecStorage(colorvecsSto);
 
-	// Close the namelist output file XMLDAT
-	pop(xml_out); // CorrSuperb
+      // Close the namelist output file XMLDAT
+      pop(xml_out); // CorrSuperb
 
-	snoop.stop();
-	QDPIO::cout << name << ": total time = " << snoop.getTimeInSeconds() << " secs"
-		    << std::endl;
+      snoop.stop();
+      QDPIO::cout << name << ": total time = " << snoop.getTimeInSeconds() << " secs" << std::endl;
 
-	QDPIO::cout << name << ": ran successfully" << std::endl;
+      QDPIO::cout << name << ": ran successfully" << std::endl;
 #    endif
 
       END_CODE();
