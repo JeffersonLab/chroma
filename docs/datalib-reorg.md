@@ -31,3 +31,5 @@ See datalib's `docs/reorg/CHROMA-STORAGE-REGRESSIONS.md` for the tested
 Autotools stack, old/new writer comparisons, full native-double matrix and
 retained deferrals and limits. Full multi-rank CORR, GPU and on-demand GenProp
 coverage are outside the cached-tensor suite.
+
+For the experimental PFAFFIAN_SUPERB measurement see [the Pfaffian guide](pfaffian-superb.md).

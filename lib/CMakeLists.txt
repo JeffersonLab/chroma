@@ -2026,6 +2026,7 @@ if( Chroma_ENABLE_SUPERBBLAS )
      meas/inline/hadron/inline_eigenvalues_superb_w.cc
      meas/inline/hadron/inline_inverter_test_superb_w.cc
      meas/inline/hadron/inline_corr_superb_w.cc
+     meas/inline/hadron/pfaffian_superb.h
   )
   target_compile_definitions(chromalib PUBLIC USE_SUPERBBLAS USE_SUPERBBLAS_WITH_GPU_SUPPORT)
   target_include_directories(chromalib PUBLIC ${SUPERBBLAS_DIR}/include)

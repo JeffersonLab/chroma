@@ -29,6 +29,9 @@
 #include "datalib/superb/meson_superb.h"
 #include "datalib/superb/prop_superb.h"
 
+#include "meas/inline/hadron/pfaffian_superb.h"
+#include <filesystem>
+
 #include "handle.h"
 #include "meas/glue/mesplq.h"
 #include "meas/inline/abs_inline_measurement_factory.h"
@@ -115,8 +118,10 @@ namespace Chroma
       // Required: this changes the interpretation of disconnected diagrams.
       read(paramtop, "average_1pt_diagrams", param.average_1pt_diagrams);
       if (param.average_1pt_diagrams)
-        throw std::string("CORR_SUPERB: average_1pt_diagrams=true is unsupported");
+        throw std::string("average_1pt_diagrams=true is unsupported");
 
+      if (paramtop.count("propagator_lookup"))
+        read(paramtop, "propagator_lookup", param.propagator_lookup);
       param.num_vecs = 0;
       read(paramtop, "num_vecs", param.num_vecs);
       param.zeroUnsmearedGraphsP=true;
@@ -189,6 +194,8 @@ namespace Chroma
       push(xml, path);
 
       write(xml, "average_1pt_diagrams", param.average_1pt_diagrams);
+      if (!param.propagator_lookup.empty())
+        write(xml, "propagator_lookup", param.propagator_lookup);
       write(xml, "num_vecs", param.num_vecs);
       write(xml,"zeroUnsmearedGraphsP",param.zeroUnsmearedGraphsP);
       write(xml, "max_rhs", param.max_rhs);
@@ -216,7 +223,14 @@ namespace Chroma
       read(inputtop, "gauge_id", input.gauge_id);
       read(inputtop, "colorvec_files", input.colorvec_files);
       read(inputtop, "corr_file", input.corr_file);
-      read(inputtop, "corr_graph_file", input.corr_graph_file);
+      if (input.pfaffian)
+      {
+        if (inputtop.count("corr_graph_file"))
+          throw std::string("PFAFFIAN_SUPERB requires corr_pfaffian_file alone");
+        read(inputtop, "corr_pfaffian_file", input.corr_pfaffian_file);
+      }
+      else
+        read(inputtop, "corr_graph_file", input.corr_graph_file);
     }
 
     //! Write named objects
@@ -228,7 +242,10 @@ namespace Chroma
       write(xml, "gauge_id", input.gauge_id);
       write(xml, "colorvec_files", input.colorvec_files);
       write(xml, "corr_file", input.corr_file);
-      write(xml, "corr_graph_file", input.corr_graph_file);
+      if (input.pfaffian)
+        write(xml, "corr_pfaffian_file", input.corr_pfaffian_file);
+      else
+        write(xml, "corr_graph_file", input.corr_graph_file);
 
       pop(xml);
     }
@@ -251,11 +268,17 @@ namespace Chroma
 	return new InlineMeas(Params(xml_in, path));
       }
 
+      AbsInlineMeasurement* createPfaffianMeasurement(XMLReader& xml_in, const std::string& path)
+      {
+        return new InlineMeas(Params(xml_in, path, true));
+      }
+
       //! Local registration flag
       bool registered = false;
     }
 
     const std::string name = "CORR_SUPERB";
+    const std::string pfaffianName = "PFAFFIAN_SUPERB";
 
     //! Register all the factories
     bool registerAll()
@@ -265,6 +288,8 @@ namespace Chroma
       {
 	success &= LinkSmearingEnv::registerAll();
 	success &= TheInlineMeasurementFactory::Instance().registerObject(name, createMeasurement);
+        success &= TheInlineMeasurementFactory::Instance().registerObject(
+          pfaffianName, createPfaffianMeasurement);
 	registered = true;
       }
       return success;
@@ -277,7 +302,7 @@ namespace Chroma
       frequency = 0;
     }
 
-    Params::Params(XMLReader& xml_in, const std::string& path)
+    Params::Params(XMLReader& xml_in, const std::string& path, bool pfaffian)
     {
       try
       {
@@ -290,6 +315,18 @@ namespace Chroma
 
 	// Read program parameters
 	read(paramtop, "Param", param);
+        named_obj.pfaffian = pfaffian;
+        if (pfaffian)
+        {
+          if (!paramtop.count("Param/zeroUnsmearedGraphsP"))
+            param.zeroUnsmearedGraphsP = false;
+          if (!paramtop.count("Param/propagator_lookup"))
+            param.propagator_lookup = "redstar";
+          if (param.propagator_lookup != "redstar" && param.propagator_lookup != "direct")
+            throw std::string("PFAFFIAN_SUPERB propagator_lookup must be redstar or direct");
+        }
+        else if (!param.propagator_lookup.empty())
+          throw std::string("Only PFAFFIAN_SUPERB accepts propagator_lookup");
 
 	// Read in the output propagator/source configuration info
 	read(paramtop, "NamedObject", named_obj);
@@ -328,7 +365,7 @@ namespace Chroma
       {
 	std::string xml_file = makeXMLFileName(params.xml_file, update_no);
 
-	push(xml_out, "CorrSuperbVec");
+	push(xml_out, params.named_obj.pfaffian ? "PfaffianSuperbVec" : "CorrSuperbVec");
 	write(xml_out, "update_no", update_no);
 	write(xml_out, "xml_file", xml_file);
 	pop(xml_out);
@@ -596,7 +633,8 @@ namespace Chroma
 			  const std::vector<Hadron::KeyBaryonElementalOperator_t>& baryon_keys,
 			  const std::vector<SBN::Coor>& perms, const std::vector<bool>& do_conj,
 			  const SBN::Coor& ev_from, const SBN::Coor& ev_size,
-			  const std::string& dist_labels, const SBN::Tensor& guide)
+			  const std::string& dist_labels, const SBN::Tensor& guide,
+                          bool try_permutations)
     {
       if (baryon_keys.size() != perms.size() || baryon_keys.size() != do_conj.size())
 	throw std::runtime_error("invalid input");
@@ -627,7 +665,7 @@ namespace Chroma
 	SBN::concat(ev_size, {-(int)baryon_keys.size()}), "vwxi", dist_labels,
 	SBN::Options::Alloc::Device, 0, 0, SBN::Options::IsEg::False, guide);
 
-      // Try to get the mesons from the storage and annotate the missing keys
+      // Try to get the baryons from the storage and annotate the missing keys
       std::vector<std::tuple<Hadron::KeyBaryonElementalOperator_t, int, bool, int>>
 	local_missing_baryons;
       {
@@ -643,7 +681,29 @@ namespace Chroma
 	  if (!has_local_support(baryon_i))
 	    continue;
 	  const auto& key = baryon_keys.at(i);
-	  if (db.get(key, val) != 0)
+	  auto axes = perms.at(i);
+          int color_sign = 1;
+          bool found = db.get(key, val) == 0;
+          if (!found && try_permutations)
+          {
+            // A legacy SDB may store a single permutation of a derivative
+            // triple. Restore the requested slot order and epsilon sign
+            // before applying the spin weights, as in ColorVec.
+            static const std::vector<SBN::Coor> alternatives{
+              {0,2,1}, {1,0,2}, {1,2,0}, {2,1,0}, {2,0,1}};
+            for (const auto& p : alternatives)
+            {
+              auto [candidate, sign] = Hadron::detail::permute_baryon_key(key, p);
+              if (db.get(candidate, val) != 0)
+                continue;
+              for (auto& axis : axes)
+                axis = std::find(p.begin(), p.end(), axis) - p.begin();
+              color_sign = sign;
+              found = true;
+              break;
+            }
+          }
+          if (!found)
 	  {
 	    const auto& [norm_key, scalar] = get_perm_baryon_key(key, toCoor3(perms.at(i)));
 	    local_missing_baryons.push_back(
@@ -655,7 +715,9 @@ namespace Chroma
 		val.data().op.size3() < num_vecs)
 	      throw std::runtime_error("got a baryon with insufficient number of vectors");
 	    auto ti = SBN::toTensor(val.data().op, "vwx");
-	    ti = Hadron::detail::apply_vertex_perm(ti, perms.at(i), "vwx");
+	    ti = Hadron::detail::apply_vertex_perm(ti, axes, "vwx");
+            if (color_sign < 0)
+              ti = SBN::scale(ti, -1.0);
 	    ti = SBN::slice_kv(ti, SBN::get_scoor("vwx", ev_from), SBN::get_scoor("vwx", ev_size));
 	    SBN::copyTo(do_conj.at(i) ? SBN::conj(ti) : ti, baryon_i);
 	  }
@@ -1307,12 +1369,14 @@ namespace Chroma
     }
 
     // Function call
-    void InlineMeas::func(unsigned long update_no, XMLWriter& xml_out)
+    void InlineMeas::func(unsigned long update_no, XMLWriter& xml_out) try
     {
       START_CODE();
+      const bool pfaffian = params.named_obj.pfaffian;
+      const auto& name = pfaffian ? pfaffianName : InlineCorrSuperbEnv::name;
       if (params.param.average_1pt_diagrams)
       {
-        QDPIO::cerr << "CORR_SUPERB: average_1pt_diagrams=true is unsupported" << std::endl;
+        QDPIO::cerr << name << ": average_1pt_diagrams=true is unsupported" << std::endl;
         QDP_abort(1);
       }
       if (Nc != 3)
@@ -1352,7 +1416,7 @@ namespace Chroma
 
       SB::ColorvecsStorage colorvecsSto = SB::openColorvecStorage(params.named_obj.colorvec_files);
 
-      push(xml_out, "CorrSuperb");
+      push(xml_out, pfaffian ? "PfaffianSuperb" : "CorrSuperb");
       write(xml_out, "update_no", update_no);
 
       QDPIO::cout << name << ": compute correlation functions" << std::endl;
@@ -1426,17 +1490,40 @@ namespace Chroma
 	return mass_to_prop.at(mass);
       };
 
-      QDPIO::cout << "Opening corr graph " << params.named_obj.corr_graph_file << std::endl;
       Hadron::CorrGraphMap_t corr_graph;
-      Datalib::Binary::BinaryFileReader bin(params.named_obj.corr_graph_file);
-      Hadron::read(bin, corr_graph);
-      bin.close();
-
-      // Check that the corr graph lattice size coincides with chroma's
-      if (SB::tovector(QDP::Layout::lattSize()) != corr_graph.layout.latt_size)
+      Hadron::CorrPfaffianMap_t plan;
+      if (pfaffian)
       {
-	QDPIO::cerr << "The lattice size of the corr graph file does not coincide" << std::endl;
-	QDP_abort(1);
+        if (Layout::numNodes() != 1 || Ns != 4)
+          throw std::invalid_argument("Expected one rank and four spins");
+        if (params.param.zeroUnsmearedGraphsP || !params.param.genprop_files.empty() ||
+            !params.param.disco_files.empty() || colorvecsSto.is_dummy)
+          throw std::invalid_argument("Expected real color vectors and smeared fields only");
+        if (params.named_obj.corr_file.empty() ||
+            std::filesystem::exists(std::filesystem::symlink_status(params.named_obj.corr_file)))
+          throw std::invalid_argument("Expected a fresh corr_file");
+        plan = Hadron::readCorrPfaffianMap(params.named_obj.corr_pfaffian_file);
+        const auto& h = plan.header;
+        if (h.version != Hadron::CorrPfaffianFormatVersion)
+          throw std::invalid_argument("Regenerate a version 2 map with vertex coefficients");
+        if (SB::tovector(QDP::Layout::lattSize()) != h.lattice_size || h.decay_direction != 3 ||
+            h.boundary_sign != -1 || h.ensemble != params.param.ensemble ||
+            (params.param.Nt_forward != 0 && params.param.Nt_forward != h.time_extent))
+          throw std::invalid_argument("Pfaffian map geometry, boundary, ensemble or Nt_forward mismatch");
+        write(xml_out, "correlators", h.correlator_count);
+        write(xml_out, "terms", static_cast<unsigned long>(plan.term_count));
+        write(xml_out, "samples", h.time_extent);
+        QDPIO::cout << name << ": read " << h.correlator_count << " correlators, "
+                    << plan.term_count << " terms" << std::endl;
+      }
+      else
+      {
+        QDPIO::cout << "Opening corr graph " << params.named_obj.corr_graph_file << std::endl;
+        Datalib::Binary::BinaryFileReader bin(params.named_obj.corr_graph_file);
+        Hadron::read(bin, corr_graph);
+        bin.close();
+        if (SB::tovector(QDP::Layout::lattSize()) != corr_graph.layout.latt_size)
+          throw std::invalid_argument("The lattice size of the corr graph file does not coincide");
       }
 
       QDPIO::cout << "Opening mesons" << std::endl;
@@ -1480,7 +1567,7 @@ namespace Chroma
 	    const SBN::Coor& ev_from, const SBN::Coor& ev_size, const std::string& dist_labels,
 	    const SBN::Tensor& perm) {
 	  return get_baryon_elementals(storage_baryon, colorvecsSto, u, u_smr, baryon_keys, perms,
-				       do_conj, ev_from, ev_size, dist_labels, perm);
+				       do_conj, ev_from, ev_size, dist_labels, perm, pfaffian);
 	};
       const auto prop_callback =
 	[&](const std::vector<Hadron::KeyProp4ElementalOperator_t>& prop_keys,
@@ -1505,16 +1592,31 @@ namespace Chroma
 #    if defined(QDP_IS_QDPJIT) && defined(SUPERBBLAS_USE_GPU)
       SBN::get_default_gpu_device() = SB::detail::get_default_gpu_device();
 #    endif
-      const auto& corr = Hadron::evaluate_graphs_with_superb(
-	corr_graph, zeroUnsmearedGraphsP, params.param.average_1pt_diagrams, prop_callback, baryon_callback, meson_callback,
-	genprop_callback, flavor_to_mass, nev, params.param.t_origin, params.param.Nt_forward, QDPIO::cout, SBN::get_global_mpi_comm(), disco_callback);
-
+      Datalib::Storage::Correlators corr;
+      Hadron::CorrGraphLayout_t layout;
+      if (pfaffian)
+      {
+        checkPfaffianStorage(storage_prop, plan.header);
+        checkPfaffianStorage(storage_meson, plan.header);
+        checkPfaffianStorage(storage_baryon, plan.header);
+        PfaffianTensors tensors(plan, flavor_to_mass, nev, meson_callback, baryon_callback,
+                                prop_callback, params.param.propagator_lookup == "direct");
+        corr = tensors.evaluate(params.param.t_origin);
+        layout = {plan.header.lattice_size, plan.header.decay_direction};
+      }
+      else
+      {
+        corr = Hadron::evaluate_graphs_with_superb(
+          corr_graph, zeroUnsmearedGraphsP, params.param.average_1pt_diagrams, prop_callback,
+          baryon_callback, meson_callback, genprop_callback, flavor_to_mass, nev,
+          params.param.t_origin, params.param.Nt_forward, QDPIO::cout, SBN::get_global_mpi_comm(),
+          disco_callback);
+        layout = corr_graph.layout;
+      }
       QDPIO::cout << "Storing the correlation functions" << std::endl;
       if (Layout::nodeNumber() == 0)
-      {
-	Datalib::Storage::writeCorrelators(corr, params.param.ensemble, corr_graph.layout,
+        Datalib::Storage::writeCorrelators(corr, params.param.ensemble, layout,
                                           params.param.t_origin, params.named_obj.corr_file);
-      }
 
       // Close colorvecs storage
       SB::closeColorvecStorage(colorvecsSto);
@@ -1529,7 +1631,13 @@ namespace Chroma
 #  endif
 
       END_CODE();
-    } // func
+    }
+    catch (const std::exception& error)
+    {
+      QDPIO::cerr << (params.named_obj.pfaffian ? pfaffianName : name)
+                  << ": " << error.what() << std::endl;
+      QDP_abort(1);
+    }
   }   // namespace InlineCorrSuperbEnv
 
   /*! @} */ // end of group hadron

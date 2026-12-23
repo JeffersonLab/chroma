@@ -1869,6 +1869,7 @@ libchroma_a_SOURCES += \
 	meas/inline/hadron/inline_inverter_test_w.cc \
 	meas/inline/hadron/inline_inverter_test_superb_w.cc \
 	meas/inline/hadron/inline_corr_superb_w.cc \
+	meas/inline/hadron/pfaffian_superb.h \
 	meas/inline/hadron/inline_mres_w.cc \
 	meas/inline/hadron/inline_qpropqio_w.cc \
 	meas/inline/hadron/inline_qpropadd_w.cc \

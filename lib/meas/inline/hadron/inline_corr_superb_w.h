@@ -27,7 +27,7 @@ namespace Chroma
     struct Params
     {
       Params();
-      Params(XMLReader& xml_in, const std::string& path);
+      Params(XMLReader& xml_in, const std::string& path, bool pfaffian = false);
       void writeXML(XMLWriter& xml_out, const std::string& path) const;
 
       unsigned long      frequency;
@@ -35,6 +35,7 @@ namespace Chroma
       struct Param_t
       {
         bool average_1pt_diagrams = false;
+        std::string propagator_lookup; // PFAFFIAN_SUPERB only, "redstar" or "direct"
 	// Flavor to mass entry
 	struct FlavorToMass {
 	  char flavor;
@@ -68,6 +69,8 @@ namespace Chroma
       {
 	std::string                 gauge_id;           /*!< Gauge field */
 	std::vector<std::string>    colorvec_files;     /*!< Eigenvectors in mod format */
+	bool                        pfaffian = false;  /*!< Select the field-word evaluator */
+	std::string                 corr_pfaffian_file; /*!< Input Pfaffian map */
 	std::string                 corr_graph_file;    /*!< Input corr graph */
 	std::string                 corr_file;          /*!< File name where to save the corr functions */
       };
