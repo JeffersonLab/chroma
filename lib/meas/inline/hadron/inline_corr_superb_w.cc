@@ -1504,8 +1504,9 @@ namespace Chroma
           throw std::invalid_argument("Expected a fresh corr_file");
         plan = Hadron::readCorrPfaffianMap(params.named_obj.corr_pfaffian_file);
         const auto& h = plan.header;
-        if (h.version != Hadron::CorrPfaffianFormatVersion)
-          throw std::invalid_argument("Regenerate a version 2 map with vertex coefficients");
+        if (h.version != Hadron::CorrPfaffianFormatVersion &&
+            h.version != Hadron::CorrPfaffianEndpointVersion)
+          throw std::invalid_argument("Expected a version 2 or 3 Pfaffian map with vertex coefficients");
         if (SB::tovector(QDP::Layout::lattSize()) != h.lattice_size || h.decay_direction != 3 ||
             h.boundary_sign != -1 || h.ensemble != params.param.ensemble ||
             (params.param.Nt_forward != 0 && params.param.Nt_forward != h.time_extent))

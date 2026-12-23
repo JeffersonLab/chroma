@@ -1,7 +1,13 @@
 # PFAFFIAN_SUPERB
 
-This experimental Chroma measurement evaluates a version 2 Redstar
-`corr_pfaffian_map.bin`. It uses the same gauge field, color vectors, link
+This experimental Chroma measurement accepts Redstar `corr_pfaffian_map.bin`
+versions 2 and 3. Version 2 stores complete field words. Version 3 shares
+endpoint expansions across correlators. DataLib joins their factors in
+NPoint order and applies the same flavor and sign rules. Both formats
+include vertex coefficients. Regenerate version 1 maps because they
+omit those coefficients.
+
+The measurement uses the same gauge field, color vectors, link
 smearing, solver and storage callbacks as `CORR_SUPERB`. Both names are
 registered so a Wick regression can use the existing task.
 
@@ -38,8 +44,7 @@ four, a sink at time reference −2, a fixed source, antiperiodic temporal
 boundary conditions, explicitly zero quark phasings and smeared fields.
 Pure meson correlators support up to six mesons. The baryon path handles
 one baryon pair and up to four mesons per term. Keep
-`genprops` and `discos` empty. The original version 1 maps must be regenerated
-because they omit the vertex coefficients.
+`genprops` and `discos` empty. These restrictions apply to both map versions.
 
 ### Propagator lookup
 

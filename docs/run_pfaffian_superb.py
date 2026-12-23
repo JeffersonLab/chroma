@@ -15,7 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chroma', type=Path, required=True)
     parser.add_argument('--redstar', type=Path, required=True, help='Redstar source checkout')
-    parser.add_argument('--map', type=Path, required=True, help='Version 2 corr_pfaffian_map.bin')
+    parser.add_argument('--map', type=Path, required=True, help='Version 2 or 3 corr_pfaffian_map.bin')
     parser.add_argument('--output', type=Path, required=True, help='New run directory')
     parser.add_argument('--t-origin', type=int, choices=range(16), default=0)
     parser.add_argument('--propagator-lookup', choices=('redstar', 'direct'), default='redstar',
