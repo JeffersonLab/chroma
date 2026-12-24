@@ -227,6 +227,13 @@ namespace Chroma
 	     param.max_tslices_in_contraction_for_genprops);
       }
 
+      param.zero_values_for_outside_t_slices = false;
+      if (paramtop.count("zero_values_for_outside_t_slices") > 0)
+      {
+	read(paramtop, "zero_values_for_outside_t_slices",
+	     param.zero_values_for_outside_t_slices);
+      }
+
       param.testing = false;
       if (paramtop.count("testing") > 0)
       {
@@ -252,6 +259,7 @@ namespace Chroma
 	    param.max_moms_in_contraction_for_genprops);
       write(xml, "max_tslices_in_contraction_for_genprops",
 	    param.max_tslices_in_contraction_for_genprops);
+      write(xml, "zero_values_for_outside_t_slices", param.zero_values_for_outside_t_slices);
       write(xml, "flavor_to_mass", param.flavor_to_mass);
       write(xml, "flavor_to_prop", param.flavor_to_prop);
       write(xml, "t_origin", param.t_origin);
@@ -1274,6 +1282,39 @@ namespace Chroma
       }
     }
 
+    /// Return the smallest periodic window of time slices that contains the oriented interval
+    /// from t_source to t_sink and also all the given time slices
+    /// \param t_source: first time-slice of the interval
+    /// \param t_sink: last time-slice of the interval
+    /// \param t_slices: extra time slices to cover
+    /// \param Lt: lattice time extent
+    /// \return: pair of the first time-slice and the number of time slices in the window
+
+    std::pair<int, int> get_tslice_window_covering(int t_source, int t_sink,
+						    const std::vector<int>& t_slices, int Lt)
+    {
+      // Offsets relative to t_source of the end of the interval, the slices outside of
+      // the interval, and the next t_source
+      const int L0 = SB::normalize_coor(t_sink - t_source, Lt);
+      std::vector<int> offsets{L0, Lt};
+      for (int t : t_slices)
+      {
+	const int o = SB::normalize_coor(t - t_source, Lt);
+	if (o > L0)
+	  offsets.push_back(o);
+      }
+      std::sort(offsets.begin(), offsets.end());
+
+      // Leave out the largest gap between consecutive offsets
+      std::size_t j = 0;
+      for (std::size_t i = 1; i + 1 < offsets.size(); ++i)
+	if (offsets[i + 1] - offsets[i] > offsets[j + 1] - offsets[j])
+	  j = i;
+      const int first_tslice = SB::normalize_coor(t_source + offsets[j + 1], Lt);
+      const int num_tslices = Lt - (offsets[j + 1] - offsets[j]) + 1;
+      return {first_tslice, num_tslices};
+    }
+
     /// Return the props
     /// \param db: prop storage
     /// \param colorvecsSto: colorvec storage
@@ -1660,8 +1701,6 @@ namespace Chroma
       SB::Tracker _t("generate genprops");
       QDPIO::cout << "reading/generating genprops..." << std::endl;
 
-      if (!zero_values_for_outside_t_slices)
-	throw std::runtime_error("unsupported case: zero_values_for_outside_t_slices is false!");
       if (genprop_keys.size() != perms.size() || genprop_keys.size() != do_conj.size())
 	throw std::runtime_error("invalid input");
       if (ev_from.size() != 4 || ev_size.size() != 4)
@@ -1742,15 +1781,12 @@ namespace Chroma
 	    continue;
 
 	  const auto& key = genprop_keys.at(i);
-          // Match NPT: the insertion interval is the shorter unoriented arc.
-          // A reversed line must be read through gamma-five hermiticity,
-          // rather than discarded by an oriented interval test.
-          int source = key.t_source, sink = key.t_sink;
-          if (SB::normalize_coor(sink-source, Lt) > SB::normalize_coor(source-sink, Lt))
-            std::swap(source, sink);
-          // Equal endpoints represent a full diagonal GenProp, not a zero-length interval.
-          if (source != sink && SB::normalize_coor(key.t_slice-source, Lt) > SB::normalize_coor(sink-source, Lt))
-            continue;
+	  if (zero_values_for_outside_t_slices &&
+	      SB::normalize_coor(key.t_slice - key.t_source, Lt) >
+		SB::normalize_coor(key.t_sink - key.t_source, Lt))
+	  {
+	    continue;
+	  }
 
 	  bool is_swap = (perms.at(i) != SBN::Coor{0, 1, 2, 3});
 	  bool this_conj = do_conj.at(i);
@@ -1880,7 +1916,14 @@ namespace Chroma
 	const auto& gammas = get_vector(std::get<2>(it.second));
 	const auto& mom_disp_gamma_tslice_to_index = std::get<3>(it.second);
 
-	const int num_tslices = SB::normalize_coor(t_sink - t_source, Lt) + 1;
+	// Get the time slices to compute: the interval from t_source to t_sink and the requested
+	// time slices outside of it
+	std::vector<int> t_slices;
+	t_slices.reserve(mom_disp_gamma_tslice_to_index.size());
+	for (const auto& kv : mom_disp_gamma_tslice_to_index)
+	  t_slices.push_back(kv.first[3]);
+	const auto [first_tslice, num_tslices] =
+	  get_tslice_window_covering(t_source, t_sink, t_slices, Lt);
 
 	const auto& PP = get_prop(mass_label);
 
@@ -1891,8 +1934,8 @@ namespace Chroma
 	  // Look at the cache
 	  SB::Tensor<Nd + 5, SB::Complex> cache_tensor;
 	  cache_tensor =
-	    find_entry_in_cache(cache, mass_label, phase, t_slice, t_source, num_tslices, spin_from,
-				spin_size, do_conj, ev_from, ev_size, Lt);
+	    find_entry_in_cache(cache, mass_label, phase, t_slice, first_tslice, num_tslices,
+				spin_from, spin_size, do_conj, ev_from, ev_size, Lt);
 	  if (cache_tensor)
 	    return cache_tensor;
 
@@ -1916,7 +1959,7 @@ namespace Chroma
 	  // Do the inversions and copy the time slices into the cache tensor
 	  const auto call = [&](SB::Tensor<Nd + 5, SB::Complex> tensor, int first_spin,
 				int first_n) {
-	    tensor.kvslice_from_size({{'t', t_source}}, {{'t', num_tslices}})
+	    tensor.kvslice_from_size({{'t', first_tslice}}, {{'t', num_tslices}})
 	      .copyTo(cache_tensor.kvslice_from_size(
 		{{'s', first_spin}, {'n', first_n}},
 		{{'s', tensor.kvdim().at('s')}, {'n', tensor.kvdim().at('n')}}));
@@ -1925,9 +1968,9 @@ namespace Chroma
 	  release_from_colorvec_cache(colorvecCache, t_slice);
 
 	  // Insert the solution into the cache
-	  insert_entry_in_cache(cache, max_invert_cache_items, mass_label, phase, t_slice, t_source,
-				num_tslices, spin_from, spin_size, do_conj, ev_from, ev_size,
-				cache_tensor);
+	  insert_entry_in_cache(cache, max_invert_cache_items, mass_label, phase, t_slice,
+				first_tslice, num_tslices, spin_from, spin_size, do_conj, ev_from,
+				ev_size, cache_tensor);
 
 	  return cache_tensor;
 	};
@@ -1982,7 +2025,7 @@ namespace Chroma
 
 	const auto use_derivP = false;
 	SB::doMomGammaDisp_contractions<7, Nd + 5, Nd + 5, SB::Complex>(
-	  u, inv_snk, inv_src, t_source, 0, num_tslices, moms, gamma_mats, disps, use_derivP, call,
+	  u, inv_snk, inv_src, first_tslice, 0, num_tslices, moms, gamma_mats, disps, use_derivP, call,
 	  "qgmNnst", max_tslices_in_contraction, max_moms_in_contraction, inv_src.getDev());
       }
 
@@ -2132,7 +2175,7 @@ namespace Chroma
       storage_prop.open(params.param.prop_files, nev);
       QDPIO::cout << "Opening genprops" << std::endl;
       Hadron::StorageGenprop4 storage_genprop;
-      const bool zero_values_for_outside_t_slices = true;
+      const bool zero_values_for_outside_t_slices = params.param.zero_values_for_outside_t_slices;
       storage_genprop.open(params.param.genprop_files, nev, zero_values_for_outside_t_slices);
 
       ADATIO::StorageDisco storage_disco;

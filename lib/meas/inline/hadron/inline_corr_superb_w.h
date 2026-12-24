@@ -54,6 +54,7 @@ namespace Chroma
 	int 			max_moms_in_contraction_for_baryons; /*! maximum moms to contract at once with baryons */
 	int 			max_moms_in_contraction_for_genprops; /*! maximum moms to contract at once with genprops */
 	int 			max_tslices_in_contraction_for_genprops; /*! maximum time-slices to contract at once with genprops */
+	bool			zero_values_for_outside_t_slices;     /*! genprops with t_slice outside [t_source, t_sink] are zero */
 	int                     decay_dir;              /*!< Decay direction */
 	std::vector<FlavorToMass> flavor_to_mass;       /*!< map from flavor to mass label */
 	std::vector<FlavorToProp> flavor_to_prop;       /*!< map from flavor to prop */
