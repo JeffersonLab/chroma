@@ -68,6 +68,43 @@ namespace Chroma
       return result;
     }
 
+    /// Return whether the intersection between two intervals on a periodic dimension is nonempty
+    /// \param from0: start of the first interval
+    /// \param size0: size of the first interval
+    /// \param from1: start of the second interval
+    /// \param size1: size of the second interval
+    /// \param dim: size of the periodic region
+
+    bool intersection_is_nonempty(int from0, int size0, int from1, int size1, int dim)
+    {
+      if (size0 <= 0 || size1 <= 0 || dim <= 0)
+	return false;
+      if (size0 >= dim || size1 >= dim)
+	return true;
+
+      // Position of the start of the second interval relative to the start of the first one
+      int d = SB::normalize_coor(from1 - from0, dim);
+
+      // Either the second interval starts inside the first one, or it wraps around and
+      // reaches the start of the first one
+      return d < size0 || d + size1 > dim;
+    }
+
+    /// Return whether the intersection between two intervals is nonempty
+    /// \param from0: start of the first interval
+    /// \param size0: size of the first interval
+    /// \param from1: start of the second interval
+    /// \param size1: size of the second interval
+
+    bool intersection_is_nonempty(int from0, int size0, int from1, int size1)
+    {
+      if (size0 <= 0 || size1 <= 0)
+	return false;
+
+      // Each interval starts before the other one ends
+      return from0 < from1 + size1 && from1 < from0 + size0;
+    }
+
     // Reader for input parameters
     void read(XMLReader& xml, const std::string& path,
 	      InlineCorrSuperbEnv::Params::Param_t::FlavorToMass& param)
@@ -1180,13 +1217,34 @@ namespace Chroma
     /// \param cache: cache
     /// \param max_invert_cache_items: maximum number of elements in the cache
 
-    void make_space_to_add_entry_in_cache(Cache& cache, std::size_t max_invert_cache_items)
+    void make_space_to_add_entry_in_cache(Cache& cache, std::size_t max_invert_cache_items,
+					  const std::string& mass_label, const SB::Coor<3>& phase,
+					  int t_source, int first_tslice, int num_tslices,
+					  int spin_from, int spin_size, bool conj, int ev_from,
+					  int ev_size)
     {
       if (max_invert_cache_items <= 1)
       {
 	cache.resize(0);
 	return;
       }
+
+      for (std::size_t cache_idx = 0; cache_idx < cache.size(); cache_idx++)
+      {
+	const auto& [cache_mass_label, cache_phase, cache_tsource, cache_first_tslice,
+		     cache_num_slices, cache_spin_from, cache_spin_size, cache_ev_from,
+		     cache_ev_size, cache_conj, t] = cache.at(cache_idx).second;
+	if (cache_mass_label == mass_label && cache_phase == phase && cache_tsource == t_source &&
+	    cache_conj == conj &&
+	    intersection_is_nonempty(cache_spin_from, cache_spin_size, spin_from, spin_size, Ns) &&
+	    intersection_is_nonempty(cache_ev_from, cache_ev_size, ev_from, ev_size))
+	{
+	  std::swap(cache.at(cache_idx), cache.back());
+	  cache.pop_back();
+	  return;
+	}
+      }
+
       while (cache.size() + 1 > max_invert_cache_items)
       {
 	std::size_t index = 0;
@@ -1271,7 +1329,9 @@ namespace Chroma
 			       int spin_size, bool conj, int ev_from, int ev_size,
 			       SB::Tensor<Nd + 5, SB::Complex> tensor)
     {
-      make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
+      make_space_to_add_entry_in_cache(cache, max_invert_cache_items, mass_label, phase, t_source,
+				       first_tslice, num_tslices, spin_from, spin_size, conj,
+				       ev_from, ev_size);
       for (auto& it : cache)
 	it.first++;
       if (max_invert_cache_items > 0)
@@ -1614,7 +1674,9 @@ namespace Chroma
 	  if (max_invert_cache_items > 0)
 	  {
 	    const auto order_out = "cSxyztXns";
-	    make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
+	    make_space_to_add_entry_in_cache(
+	      cache, max_invert_cache_items, mass_label, source_phase, t_source, t_source,
+	      num_tslices, ev_from.at(3), ev_size.at(3), do_conj, ev_from.at(1), ev_size.at(1));
 	    cache_tensor = SB::Tensor<Nd + 5, SB::Complex>(
 	      order_out,
 	      SB::latticeSize<Nd + 5>(
@@ -1948,7 +2010,9 @@ namespace Chroma
 
 	  // Create the tensor for the cache
 	  const auto order_out = "cSxyztXns";
-	  make_space_to_add_entry_in_cache(cache, max_invert_cache_items);
+	  make_space_to_add_entry_in_cache(cache, max_invert_cache_items, mass_label, phase,
+					   t_slice, first_tslice, num_tslices, spin_from, spin_size,
+					   do_conj, ev_from, ev_size);
 	  cache_tensor = SB::Tensor<Nd + 5, SB::Complex>(
 	    order_out,
 	    SB::latticeSize<Nd + 5>(
